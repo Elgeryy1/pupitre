@@ -134,7 +134,14 @@ pub fn ejecutar(args: Vec<String>) -> Result<(), Error> {
     let ruta = fs::canonicalize(ruta_str).unwrap_or_else(|_| PathBuf::from(ruta_str));
     match que.as_str() {
         "listar" => listar(&ruta),
-        "comprobar" => comprobar_cli(&ruta),
+        "comprobar" => {
+            let frase = env::var("VDI_CLAVE_COPIAS").ok();
+            println!(
+                "{}",
+                comprobar_cli(&ruta, &datos_de_consola(), frase.as_deref())?
+            );
+            Ok(())
+        }
         "restaurar" => restaurar_cli(&ruta),
         _ => Err(USO.into()),
     }
@@ -174,20 +181,24 @@ fn comprobar_copia(copia: &Path) -> Result<Vec<String>, Error> {
     Ok(formato::comprobar(copia, m.archivos(), &marcha)?)
 }
 
-fn comprobar_cli(copia: &Path) -> Result<(), Error> {
+/// Las huellas solo dicen que no se ha estropeado: quien la cambie puede rehacerlas. Lo otro lo dice el sello, con la clave.
+fn comprobar_cli(copia: &Path, datos: &Path, frase: Option<&str>) -> Result<String, Error> {
     let mal = comprobar_copia(copia)?;
     if !mal.is_empty() {
         return Err(format!("Dañada: {}", mal.join(", ")).into());
     }
-    println!("La copia está bien.");
-    Ok(())
+    let m = Manifiesto::leer(copia)?;
+    if let Some(c) = &m.cifrado {
+        if frase.is_none() && cifrado::buscar(datos, &c.id)?.is_none() {
+            return Ok("La copia no está dañada. Está cifrada y sin su clave no se puede comprobar que nadie la haya cambiado: repite con VDI_CLAVE_COPIAS.".into());
+        }
+        clave_para_restaurar(&m, datos, frase)?;
+    }
+    Ok("La copia está bien.".into())
 }
 
 fn restaurar_cli(copia: &Path) -> Result<(), Error> {
-    let datos = env::var_os("VDI_DATOS")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(datos_por_defecto);
+    let datos = datos_de_consola();
     let prefijo = env::var("VDI_PREFIJO").unwrap_or_else(|_| "vdi".into());
     let motor = AlmacenLibvirt::nuevo(prefijo);
     let frase = frase_de_consola(copia, &datos)?;
@@ -243,6 +254,13 @@ fn clave_para_restaurar(
         return Err("La copia está dañada: su manifiesto no coincide con la clave.".into());
     }
     Ok(Some(clave))
+}
+
+fn datos_de_consola() -> PathBuf {
+    env::var_os("VDI_DATOS")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(datos_por_defecto)
 }
 
 fn datos_por_defecto() -> PathBuf {
@@ -1131,13 +1149,15 @@ mod tests {
         assert_eq!(encontradas, vec![c2.clone(), c1.clone()]);
         assert!(comprobar_copia(&c1).unwrap().is_empty());
         assert!(comprobar_copia(&c2).unwrap().is_empty());
-        assert!(comprobar_cli(&c1).is_ok());
+        assert!(comprobar_cli(&c1, tmp.path(), None).is_ok());
         assert!(listar(tmp.path()).is_ok());
 
         // Corromper un archivo de la copia
         fs::write(c1.join("disco-0.qcow2.zst"), b"roto").unwrap();
         assert_eq!(comprobar_copia(&c1).unwrap(), vec!["disco-0.qcow2.zst"]);
-        let err = comprobar_cli(&c1).unwrap_err().to_string();
+        let err = comprobar_cli(&c1, tmp.path(), None)
+            .unwrap_err()
+            .to_string();
         assert_eq!(err, "Dañada: disco-0.qcow2.zst");
     }
 
@@ -1304,6 +1324,42 @@ mod tests {
             m.escribir(&d).unwrap();
         }
         d
+    }
+
+    #[test]
+    fn comprobar_una_cifrada_cambiada_con_las_huellas_rehechas() {
+        let tmp = tempfile::tempdir().unwrap();
+        let clave = Clave::derivar("una frase de prueba", [7; 16]).unwrap();
+        let d = copia_cifrada(tmp.path(), "vdi-plantilla-a.qcow2", "/x", Some(&clave));
+        let mira = |frase| comprobar_cli(&d, tmp.path(), frase).map_err(|e| e.to_string());
+        let sin_clave = mira(None).unwrap();
+        assert!(sin_clave.contains("sin su clave"), "{sin_clave}");
+        assert_eq!(
+            mira(Some("una frase de prueba")).unwrap(),
+            "La copia está bien."
+        );
+        assert!(mira(Some("otra frase distinta")).is_err());
+
+        // Se cambia un disco y se rehacen su huella y la firma del manifiesto.
+        let ruta = d.join("manifiesto.json");
+        let mut m: Value = serde_json::from_slice(&fs::read(&ruta).unwrap()).unwrap();
+        let archivo = d.join(m["discos"][0]["archivo"].as_str().unwrap());
+        let mut bytes = fs::read(&archivo).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::remove_file(&archivo).unwrap();
+        fs::write(&archivo, &bytes).unwrap();
+        m["discos"][0]["sha256"] = base16ct::lower::encode_string(&Sha256::digest(&bytes)).into();
+        m.as_object_mut().unwrap().remove("firma");
+        m["firma"] = formato::firma(&m).into();
+        fs::remove_file(&ruta).unwrap();
+        fs::write(&ruta, formato::volcar(&m, false)).unwrap();
+
+        assert!(comprobar_copia(&d).unwrap().is_empty());
+        assert!(mira(None).unwrap().contains("sin su clave"));
+        let err = mira(Some("una frase de prueba")).unwrap_err();
+        assert!(err.contains("no coincide con la clave"), "{err}");
+        cifrado::guardar(tmp.path(), &clave).unwrap();
+        assert!(mira(None).is_err());
     }
 
     fn sale(copia: &Path, datos: &Path, motor: &Falso) -> Result<(), String> {
