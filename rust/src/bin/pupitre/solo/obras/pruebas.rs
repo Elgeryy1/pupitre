@@ -309,13 +309,13 @@ async fn subida() -> Result<(), Error> {
     assert_eq!(b.veces("subir"), 1, "una transferencia por petición");
     assert_eq!(b.subir(&id, &dato, (0, 9)).await?, 409);
     // Sin sitio o sin confirmar: no se da por recibido. Después se repite el trozo.
-    for f in [
-        json!({"lleno":4 * MIB}),
-        json!({"corte_subida":4 * MIB}),
-        json!({"no_acaba_subida":1}),
+    for (f, estado) in [
+        (json!({"lleno":4 * MIB}), 507),
+        (json!({"corte_subida":4 * MIB}), 500),
+        (json!({"no_acaba_subida":1}), 500),
     ] {
         b.discos.fallar(f);
-        assert_eq!(b.subir(&id, &dato, (va, dato.len())).await?, 500);
+        assert_eq!(b.subir(&id, &dato, (va, dato.len())).await?, estado);
         assert_eq!(recibido()?, va as i64);
     }
     b.discos.fallar(json!({"parte":99_991}));

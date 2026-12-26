@@ -122,7 +122,9 @@ fn lanzar(p: Arc<PortalSolo>, carpeta: PathBuf, mut f: Ficha) {
                 Ok(()) => f.estado = "listo".into(),
                 Err(e) => {
                     f.estado = "error".into();
-                    f.aviso = e;
+                    // `qemu-img` no dice por qué ha fallado: si el disco se ha llenado mientras, es eso.
+                    let lleno = libre(&carpeta).is_ok_and(|n| n < RESERVA);
+                    f.aviso = if lleno { GRANDE.into() } else { e };
                     vaciar(&carpeta);
                 }
             }
@@ -190,7 +192,13 @@ fn bajar(
     en: &Path,
     sigue: &mut dyn FnMut(u64) -> bool,
 ) -> Result<u64, String> {
-    let mal = |_| "No se ha podido copiar el disco del almacén.".to_owned();
+    let mal = |e: io::Error| {
+        if almacenes_portal::sin_sitio(&e.to_string()) {
+            GRANDE.to_owned()
+        } else {
+            "No se ha podido copiar el disco del almacén.".to_owned()
+        }
+    };
     let mut de = m
         .leer_disco(nombre)
         .map_err(|_| "El almacén no deja leer el disco.")?;
@@ -221,7 +229,11 @@ fn preparar(
 ) -> Result<(), String> {
     let interno = |e: Error| {
         eprintln!("No se ha podido sacar una plantilla: {e}");
-        "No se ha podido preparar el archivo.".to_owned()
+        if almacenes_portal::sin_sitio(&e.to_string()) {
+            GRANDE.to_owned()
+        } else {
+            "No se ha podido preparar el archivo.".to_owned()
+        }
     };
     // Mientras se lee, la limpieza no se lleva ni el disco ni los de debajo.
     let (o, motor, mut reservas) = {

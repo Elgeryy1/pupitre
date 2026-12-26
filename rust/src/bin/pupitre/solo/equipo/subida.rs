@@ -7,6 +7,7 @@ use vertido::{JUNTO, Vertido};
 pub(super) const CABEZA: i64 = 40960; // con esto se reconoce un ISO
 const TROZO: i64 = 64 << 20;
 const RESERVA: i64 = 20 * motor::GIB;
+pub(super) const SIN_SITIO: &str = "No queda sitio en el servidor para ese archivo. Borra algún medio, plantilla o escritorio y pulsa «Continuar».";
 
 pub(in crate::solo) fn ruta(m: &Method, camino: &[&str]) -> Option<Ruta> {
     Some(match (m, camino) {
@@ -230,23 +231,30 @@ async fn copiar(p: &Arc<PortalSolo>, mut cuerpo: Incoming, t: &Trozo) -> Res<(i6
     // El motor real no crea el archivo hasta que llega el primer trozo: así una caída no deja ninguno sin dueño.
     let nuevo = (t.desde == 0).then_some(t.tam);
     let mut v = Vertido::abrir(p, &t.volumen, (t.desde, t.largo), nuevo, aparte).await?;
-    let (mut junto, mut sigue) = (Vec::new(), true);
+    let (mut junto, mut sigue, mut fallo) = (Vec::new(), true, None);
+    let mut va = 0;
     while sigue {
         match tokio::time::timeout(Duration::from_secs(60), cuerpo.frame()).await {
             Ok(Some(Ok(f))) => {
                 if let Ok(dato) = f.into_data() {
-                    let va = v.por() - t.desde + junto.len() as i64;
-                    if va.saturating_add(dato.len() as i64) > t.largo {
+                    va += dato.len() as i64;
+                    if va > t.largo {
                         return recursos::mal("Petición no válida.");
                     }
-                    junto.extend_from_slice(&dato);
+                    // Si ya no cabe, se sigue leyendo: quien sube tiene que poder recibir la explicación.
+                    if fallo.is_none() {
+                        junto.extend_from_slice(&dato);
+                    }
                 }
             }
             _ => sigue = false, // el final, un corte o demasiado silencio
         }
         if junto.len() >= JUNTO || !sigue && !junto.is_empty() {
-            v.escribir(std::mem::take(&mut junto)).await?;
+            fallo = v.escribir(std::mem::take(&mut junto)).await.err();
         }
+    }
+    if let Some(e) = fallo {
+        return Err(e.into());
     }
     let recibido = v.por();
     v.cerrar().await?;
@@ -262,6 +270,10 @@ fn terminar(e: &mut Estado, t: &Trozo, escrito: Res<(i64, Vec<u8>)>) -> Result<R
     let (recibido, cabeza) = match escrito {
         Ok(n) => n,
         Err(Fallo::Aviso(s, m)) => return Ok(error(s, &m)),
+        // Lo ya apuntado sigue valiendo: se continúa desde ahí cuando haya sitio.
+        Err(Fallo::Interno(err)) if almacenes_portal::sin_sitio(&err.to_string()) => {
+            return Ok(error(StatusCode::INSUFFICIENT_STORAGE, SIN_SITIO));
+        }
         Err(Fallo::Interno(err)) => return Err(err),
         Err(Fallo::Hecho(_)) => return Err("Respuesta inesperada.".into()),
     };
