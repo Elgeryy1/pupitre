@@ -22,7 +22,12 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{
+        Arc,
+        atomic::AtomicBool,
+        mpsc::{self, RecvTimeoutError, TryRecvError},
+    },
+    thread,
     time::{Duration, UNIX_EPOCH},
 };
 
@@ -65,7 +70,7 @@ struct AlmacenLibvirt {
 impl AlmacenLibvirt {
     fn nuevo(prefijo: String) -> Self {
         Self {
-            almacen: Almacen::nuevo(URI_KVM, POZO_KVM, &prefijo),
+            almacen: Almacen::paciente(URI_KVM, POZO_KVM, &prefijo),
             prefijo,
         }
     }
@@ -252,6 +257,15 @@ fn restaurar_cli(copia: &Path) -> Result<(), Error> {
         _ => Box::new(AlmacenLibvirt::nuevo(prefijo)),
     };
     let frase = frase_de_consola(copia, &datos)?;
+    let _vigia = vigilar(
+        || Almacen::preguntar(URI_KVM),
+        || {
+            eprintln!(
+                "El programa que mueve los escritorios tarda en contestar. Se sigue esperando, hasta 10 minutos."
+            )
+        },
+        [5, 15, 120].map(Duration::from_secs),
+    );
     let m = restaurar(copia, &datos, motor.as_ref(), frase.as_deref(), |linea| {
         println!("{linea}")
     })?;
@@ -260,6 +274,36 @@ fn restaurar_cli(copia: &Path) -> Result<(), Error> {
         println!("OJO: la copia no incluye {}. {}", x.nombre, x.motivo);
     }
     Ok(())
+}
+
+/// Mientras viva lo que devuelve, hace una pregunta cada `cada`. Si una tarda más de `paciencia`, avisa, y sigue
+/// avisando cada `luego`: con la consola muda tanto rato parecería colgada.
+fn vigilar(
+    preguntar: impl Fn() + Send + Sync + 'static,
+    avisar: impl Fn() + Send + 'static,
+    [cada, paciencia, luego]: [Duration; 3],
+) -> mpsc::Sender<()> {
+    let (vivo, alto) = mpsc::channel::<()>();
+    let preguntar = Arc::new(preguntar);
+    thread::spawn(move || {
+        while alto.recv_timeout(cada) == Err(RecvTimeoutError::Timeout) {
+            let (contestado, respuesta) = mpsc::channel();
+            let p = preguntar.clone();
+            thread::spawn(move || {
+                p();
+                let _ = contestado.send(());
+            });
+            let mut espera = paciencia;
+            while respuesta.recv_timeout(espera) == Err(RecvTimeoutError::Timeout) {
+                if alto.try_recv() == Err(TryRecvError::Disconnected) {
+                    return;
+                }
+                avisar();
+                espera = luego;
+            }
+        }
+    });
+    vivo
 }
 
 /// La frase de una copia cifrada, si hace falta: de `VDI_CLAVE_COPIAS` o preguntándola. Con la clave ya en los datos no se pide.
@@ -554,7 +598,12 @@ pub fn restaurar(
         return Err(format!("La copia está dañada: {}", mal.join(", ")).into());
     }
 
-    motor.preparar()?;
+    // Desde aquí se toca el almacén. Cortado donde sea, la misma orden lo termina: lo que quedara a medias se rehace.
+    let seguir = |e: Error| -> Error {
+        format!("{e}\nLa restauración no ha terminado. Cuando lo de arriba esté resuelto, vuelve a lanzar la misma orden: sigue sin que tengas que borrar nada.")
+            .into()
+    };
+    motor.preparar().map_err(seguir)?;
     let (antes, ahora) = (m.prefijo.as_str(), motor.prefijo());
     if a_medias.exists() {
         let texto = fs::read_to_string(&a_medias)?;
@@ -565,11 +614,11 @@ pub fn restaurar(
             )
         })?;
         for v in previos {
-            motor.borrar_disco(&v, true)?;
+            motor.borrar_disco(&v, true).map_err(seguir)?;
         }
     }
 
-    let hay = motor.volumenes()?;
+    let hay = motor.volumenes().map_err(seguir)?;
     let nombres: BTreeMap<String, String> = m
         .discos
         .iter()
@@ -599,7 +648,7 @@ pub fn restaurar(
     let necesario = espacio_necesario
         .checked_add(MARGEN)
         .ok_or("No caben los discos en el almacén.")?;
-    if motor.espacio_libre()? < necesario {
+    if motor.espacio_libre().map_err(seguir)? < necesario {
         return Err("No caben los discos en el almacén.".into());
     }
 
@@ -616,7 +665,7 @@ pub fn restaurar(
         let v = &nombres[&d.volumen];
         // La copia puede nombrar la base donde estaba entonces, aunque no cambie de nombre: se escribe siempre la de aquí.
         let ruta_base = match d.base.as_deref() {
-            Some(b) => Some((b, motor.ruta_disco(&nombres[b])?)),
+            Some(b) => Some((b, motor.ruta_disco(&nombres[b]).map_err(seguir)?)),
             None => None,
         };
         let leer = || -> Result<Box<dyn Read + '_>, Error> {
@@ -627,7 +676,7 @@ pub fn restaurar(
             })
         };
         if hay.contains(v) {
-            if huella_disco(motor, v)? != d.archivo.sha256_dentro {
+            if huella_disco(motor, v).map_err(seguir)? != d.archivo.sha256_dentro {
                 return Err(format!("El disco {v} del servidor no es el de la copia.").into());
             }
             di(&format!("[{n}/{total}] {}: ya estaba", d.nombre));
@@ -648,15 +697,19 @@ pub fn restaurar(
             hasher: &mut h,
         };
         motor.prever(v, d.archivo.largo);
-        motor.subir(v, &mut flujo, base_subida, d.capacidad, plantilla)?;
-        if huella_disco(motor, v)? != hex_sha256(h) {
-            return Err(format!("El disco {v} no ha quedado bien escrito.").into());
+        motor
+            .subir(v, &mut flujo, base_subida, d.capacidad, plantilla)
+            .map_err(seguir)?;
+        if huella_disco(motor, v).map_err(seguir)? != hex_sha256(h) {
+            return Err(seguir(
+                format!("El disco {v} no ha quedado bien escrito.").into(),
+            ));
         }
         di(&format!("[{n}/{total}] {}", d.nombre));
     }
 
     let mut lector_datos = formato::Lee::nuevo(copia, &m.datos, &marcha, clave)?;
-    extraer_tar(&mut lector_datos, datos)?;
+    extraer_tar(&mut lector_datos, datos).map_err(seguir)?;
     // Se han subido todos al de siempre: con dónde estaban antes apuntado, el portal no iniciaría los que estaban en otro.
     let apuntes = datos.join("almacenes.json");
     if apuntes.exists() {
@@ -1124,6 +1177,7 @@ mod tests {
     use crate::solo::copias::formato::{Archivo, Escribe};
     use serde_json::Value;
     use std::cell::{Cell, RefCell};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn bloque_qcow2(sitio: u64, base: &[u8], bits: u32, extra: u8) -> Vec<u8> {
         let mut b = vec![0u8; 4096];
@@ -1483,6 +1537,27 @@ mod tests {
     }
 
     #[test]
+    fn avisa_si_tardan_en_contestar_y_no_si_contestan() {
+        let contar = |tarda: u64| {
+            let veces = Arc::new(AtomicUsize::new(0));
+            let v = veces.clone();
+            let vigia = vigilar(
+                move || thread::sleep(Duration::from_millis(tarda)),
+                move || {
+                    v.fetch_add(1, Ordering::SeqCst);
+                },
+                [10, 100, 150].map(Duration::from_millis),
+            );
+            thread::sleep(Duration::from_millis(600));
+            drop(vigia);
+            veces.load(Ordering::SeqCst)
+        };
+        assert_eq!(contar(1), 0);
+        let veces = contar(5_000);
+        assert!((2..=5).contains(&veces), "{veces}");
+    }
+
+    #[test]
     fn restaura_con_otro_prefijo_y_tras_un_corte() {
         let tmp = tempfile::tempdir().unwrap();
         let (copia, datos) = (
@@ -1496,11 +1571,15 @@ mod tests {
                 .unwrap_err()
                 .contains("se va la luz")
         );
-        assert!(!datos.join("portal.db").exists());
         assert_eq!(
             fs::read_to_string(datos.join(".restaurando.json")).unwrap(),
             r#"["otro-e1.qcow2","otro-plantilla-a.qcow2"]"#
         );
+        // Dice qué hacer, y eso basta: abajo, la misma orden sin tocar nada la termina.
+        motor.corta.set(0);
+        let e = sale(&copia, &datos, &motor).unwrap_err();
+        assert!(e.contains("vuelve a lanzar la misma orden"), "{e}");
+        assert!(!datos.join("portal.db").exists());
         motor.corta.set(usize::MAX);
         sale(&copia, &datos, &motor).unwrap();
         assert!(!datos.join(".restaurando.json").exists());
