@@ -51,6 +51,17 @@ struct Cosa {
     motivo: &'static str,
 }
 
+const ALLI: &str = "Hay escritorios de otro servidor que salen de ella.";
+
+/// Discos de plantilla de los que sale algún escritorio de otro servidor: su copia de allí busca ese nombre como base.
+fn salen_alli(bd: &Connection) -> Result<BTreeSet<String>, Error> {
+    let mut s = bd.prepare(
+        "SELECT p.volumen FROM nodo_escritorios n JOIN escritorios e ON e.id=n.escritorio JOIN plantillas p ON p.id=e.plantilla",
+    )?;
+    let l = s.query_map([], |f| f.get(0))?;
+    Ok(l.collect::<rusqlite::Result<_>>()?)
+}
+
 fn coger<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -116,6 +127,7 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
         });
     }
     let suyos: BTreeSet<String> = res.iter().flat_map(|c| c.discos.clone()).collect();
+    let alli = salen_alli(bd)?;
     let mut vistos = BTreeSet::new();
     for t in filas(
         bd,
@@ -135,6 +147,8 @@ fn cosas(bd: &Connection, bases: &BTreeSet<String>) -> Result<Vec<Cosa>, Error> 
             "Las de fábrica se quedan donde se importaron."
         } else if bases.contains(&v) {
             "Hay discos que salen de ella."
+        } else if alli.contains(&v) {
+            ALLI
         } else {
             ""
         };
@@ -632,7 +646,8 @@ impl PortalSolo {
                 } else {
                     t.execute("UPDATE plantillas SET volumen=?1 WHERE volumen=?2", cambio)?
                 };
-                if n == 0 || copias::usado(t, &d.viejo)? {
+                // Uno de otro servidor puede haber nacido de ella mientras se copiaba: el inventario de aquí no lo ve.
+                if n == 0 || copias::usado(t, &d.viejo)? || salen_alli(t)?.contains(&d.viejo) {
                     return Err("Ha cambiado mientras se movía.".into());
                 }
                 t.execute("INSERT OR IGNORE INTO sobrantes VALUES(?)", [&d.viejo])?;
