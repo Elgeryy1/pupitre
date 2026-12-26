@@ -14,6 +14,7 @@ mod sesion;
 pub mod solo;
 mod tls_externo;
 mod tls_propio;
+mod volver;
 mod xml;
 
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
@@ -230,6 +231,7 @@ async fn principal() -> Result<(), Error> {
             "copias" => consola(copias_cli::ejecutar).await,
             "instalar" => consola(motor::instalar).await,
             "actualizar" => consola(actualizar_cli::ejecutar).await,
+            "volver" => consola(volver::ejecutar).await,
             "centro" => consola(solo::sacar_centro).await,
             _ => Err("Orden no válida.".into()),
         };
