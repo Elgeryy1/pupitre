@@ -131,7 +131,11 @@ pub async fn unir(
     let (mut cl, mut ce) = tokio::io::split(cliente);
     let (mut ml, mut me) = tokio::io::split(maquina);
     match canal {
-        PRINCIPAL if mini => {
+        PRINCIPAL => {
+            // Sin la cabecera corta no se entiende lo que va al agente, y pasaría sin filtrar.
+            if !mini {
+                return Err(io::Error::other("programa SPICE demasiado antiguo"));
+            }
             if let Some(a) = agente {
                 return a.unir(cl, ce, ml, me).await;
             }

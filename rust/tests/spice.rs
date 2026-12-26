@@ -105,6 +105,26 @@ async fn canal_de_entradas_y_usb() -> io::Result<()> {
     Ok(())
 }
 
+/// Sin la cabecera corta no se puede leer lo que va al agente: el portapapeles y los archivos pasarían sin mirar.
+#[tokio::test]
+async fn el_canal_principal_no_se_une_a_ciegas() -> io::Result<()> {
+    let mut antiguo = saludo(PRINCIPAL, 6);
+    antiguo[16 + 6 + 12] = 0;
+    let (a, _cliente) = duplex(2048);
+    let (b, mut maquina) = duplex(2048);
+    maquina.write_all(&saludo(PRINCIPAL, 166)).await?;
+    let s = enlace(&mut antiguo.as_slice(), 4096).await?;
+    let control = Control::nuevo(true);
+    let r = timeout(Duration::from_secs(2), unir(a, b, s, &control, None))
+        .await
+        .expect("el canal se ha unido sin filtrar");
+    assert_eq!(
+        r.unwrap_err().to_string(),
+        "programa SPICE demasiado antiguo"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn limites() -> io::Result<()> {
     assert_eq!(capacidades(&[], usize::MAX), 0);
