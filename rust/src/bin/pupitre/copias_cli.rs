@@ -22,7 +22,12 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{
+        Arc,
+        atomic::AtomicBool,
+        mpsc::{self, RecvTimeoutError, TryRecvError},
+    },
+    thread,
     time::{Duration, UNIX_EPOCH},
 };
 
@@ -252,6 +257,15 @@ fn restaurar_cli(copia: &Path) -> Result<(), Error> {
         _ => Box::new(AlmacenLibvirt::nuevo(prefijo)),
     };
     let frase = frase_de_consola(copia, &datos)?;
+    let _vigia = vigilar(
+        || Almacen::preguntar(URI_KVM),
+        || {
+            eprintln!(
+                "El programa que mueve los escritorios tarda en contestar. Se sigue esperando, hasta 10 minutos."
+            )
+        },
+        [5, 15, 120].map(Duration::from_secs),
+    );
     let m = restaurar(copia, &datos, motor.as_ref(), frase.as_deref(), |linea| {
         println!("{linea}")
     })?;
@@ -260,6 +274,36 @@ fn restaurar_cli(copia: &Path) -> Result<(), Error> {
         println!("OJO: la copia no incluye {}. {}", x.nombre, x.motivo);
     }
     Ok(())
+}
+
+/// Mientras viva lo que devuelve, hace una pregunta cada `cada`. Si una tarda más de `paciencia`, avisa, y sigue
+/// avisando cada `luego`: con la consola muda tanto rato parecería colgada.
+fn vigilar(
+    preguntar: impl Fn() + Send + Sync + 'static,
+    avisar: impl Fn() + Send + 'static,
+    [cada, paciencia, luego]: [Duration; 3],
+) -> mpsc::Sender<()> {
+    let (vivo, alto) = mpsc::channel::<()>();
+    let preguntar = Arc::new(preguntar);
+    thread::spawn(move || {
+        while alto.recv_timeout(cada) == Err(RecvTimeoutError::Timeout) {
+            let (contestado, respuesta) = mpsc::channel();
+            let p = preguntar.clone();
+            thread::spawn(move || {
+                p();
+                let _ = contestado.send(());
+            });
+            let mut espera = paciencia;
+            while respuesta.recv_timeout(espera) == Err(RecvTimeoutError::Timeout) {
+                if alto.try_recv() == Err(TryRecvError::Disconnected) {
+                    return;
+                }
+                avisar();
+                espera = luego;
+            }
+        }
+    });
+    vivo
 }
 
 /// La frase de una copia cifrada, si hace falta: de `VDI_CLAVE_COPIAS` o preguntándola. Con la clave ya en los datos no se pide.
@@ -556,7 +600,7 @@ pub fn restaurar(
 
     // Desde aquí se toca el almacén. Cortado donde sea, la misma orden lo termina: lo que quedara a medias se rehace.
     let seguir = |e: Error| -> Error {
-        format!("{e}\nLa restauración no ha terminado. Vuelve a lanzar la misma orden: la terminará sin que tengas que borrar nada.")
+        format!("{e}\nLa restauración no ha terminado. Cuando lo de arriba esté resuelto, vuelve a lanzar la misma orden: sigue sin que tengas que borrar nada.")
             .into()
     };
     motor.preparar().map_err(seguir)?;
@@ -1133,6 +1177,7 @@ mod tests {
     use crate::solo::copias::formato::{Archivo, Escribe};
     use serde_json::Value;
     use std::cell::{Cell, RefCell};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn bloque_qcow2(sitio: u64, base: &[u8], bits: u32, extra: u8) -> Vec<u8> {
         let mut b = vec![0u8; 4096];
@@ -1492,6 +1537,27 @@ mod tests {
     }
 
     #[test]
+    fn avisa_si_tardan_en_contestar_y_no_si_contestan() {
+        let contar = |tarda: u64| {
+            let veces = Arc::new(AtomicUsize::new(0));
+            let v = veces.clone();
+            let vigia = vigilar(
+                move || thread::sleep(Duration::from_millis(tarda)),
+                move || {
+                    v.fetch_add(1, Ordering::SeqCst);
+                },
+                [10, 100, 150].map(Duration::from_millis),
+            );
+            thread::sleep(Duration::from_millis(600));
+            drop(vigia);
+            veces.load(Ordering::SeqCst)
+        };
+        assert_eq!(contar(1), 0);
+        let veces = contar(5_000);
+        assert!((2..=5).contains(&veces), "{veces}");
+    }
+
+    #[test]
     fn restaura_con_otro_prefijo_y_tras_un_corte() {
         let tmp = tempfile::tempdir().unwrap();
         let (copia, datos) = (
@@ -1512,7 +1578,7 @@ mod tests {
         // Dice qué hacer, y eso basta: abajo, la misma orden sin tocar nada la termina.
         motor.corta.set(0);
         let e = sale(&copia, &datos, &motor).unwrap_err();
-        assert!(e.contains("Vuelve a lanzar la misma orden"), "{e}");
+        assert!(e.contains("vuelve a lanzar la misma orden"), "{e}");
         assert!(!datos.join("portal.db").exists());
         motor.corta.set(usize::MAX);
         sale(&copia, &datos, &motor).unwrap();

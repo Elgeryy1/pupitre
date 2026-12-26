@@ -499,6 +499,10 @@ impl Almacen {
         let pozo = Libvirt::nuevo(uri, pozo, None).paciente();
         Self::sobre(Arc::new(pozo), prefijo, cuentas())
     }
+    /// Una pregunta suelta, sin plazo: para saber cuánto tarda en contestar. Qué conteste da igual.
+    pub fn preguntar(uri: &str) {
+        let _ = c_libvirt::conectar_con(uri, SALUDOS_PACIENTE).map(|c| c.lib_version());
+    }
     /// Con los almacenes de más que permite la configuración.
     pub fn con_almacenes(uri: &str, pozo: &str, prefijo: &str, reg: Arc<Almacenes>) -> Self {
         let principal = Arc::new(Libvirt::nuevo(uri, pozo, None));
