@@ -45,6 +45,13 @@ pub(crate) fn tablas() -> &'static str {
 pub(super) const AQUI: &str = "id NOT IN (SELECT escritorio FROM nodo_escritorios)";
 pub(super) const SIN_CONEXION: &str =
     "El servidor de este escritorio no contesta. Sigue como estaba.";
+/// Una cifra que manda un nodo: ni negativa ni tan grande que al sumar unas cuantas se desborde.
+pub(crate) fn cifra(v: &serde_json::Value) -> i64 {
+    v.as_i64()
+        .or_else(|| v.as_u64().map(|_| i64::MAX))
+        .unwrap_or_default()
+        .clamp(0, 1 << 50)
+}
 const SOLO_PRINCIPAL: &str = "Este escritorio usa algo que solo funciona en el servidor principal (redes de prácticas, UEFI, otro disco, medios o gráfica).";
 pub(super) const AUN_NO: &str = "Esto aún no se puede hacer con un escritorio de otro servidor.";
 /// MiB que un nodo se guarda para él si no se le dice otra cosa.
@@ -1056,4 +1063,23 @@ fn la_memoria_asignada_se_cuenta_por_nodo() -> Result<(), Error> {
     assert_eq!(red.vista(1).vivos, BTreeSet::from(["u-b".to_owned()]));
     assert!(matches!(red.enlace("u-b"), Some(Err(SIN_CONEXION))) && red.enlace("u-a").is_none());
     Ok(())
+}
+
+#[test]
+fn las_cifras_de_un_nodo_se_acotan() {
+    use serde_json::json;
+    let todas = [
+        json!(-1),
+        json!(i64::MIN),
+        json!("7"),
+        json!(null),
+        json!(1.5),
+    ];
+    assert!(todas.iter().all(|v| cifra(v) == 0));
+    assert_eq!(cifra(&json!(4096)), 4096);
+    assert!(
+        [json!(i64::MAX), json!(u64::MAX)]
+            .iter()
+            .all(|v| cifra(v) == 1 << 50)
+    );
 }
