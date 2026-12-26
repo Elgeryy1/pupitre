@@ -9,11 +9,13 @@ use crate::{
         motor::{Disco, GIB, Motor, de_fabrica},
     },
 };
+use pupitre::tunel::{PUERTO, Paso};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{self, Read, Write},
+    net::TcpStream,
     os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
     sync::Arc,
@@ -35,6 +37,7 @@ const PUEDE: &[&str] = &[
     "ficha",
     "leer",
     "foto",
+    "entrada",
 ];
 
 /// Lo que hay en la máquina del nodo.
@@ -82,6 +85,12 @@ trait Aqui {
     fn forzar(&mut self, uuid: &str) -> Result<(), Error>;
     fn reiniciar(&mut self, uuid: &str, forzar: bool) -> Result<(), Error>;
     fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error>;
+    /// Un puerto de 127.0.0.1 de aquí que lleva al SSH del escritorio.
+    fn entrada(&self, uuid: &str) -> Result<Paso, Error>;
+    /// Lo cierra antes de que acabe la orden.
+    fn soltar(&self, paso: Paso) {
+        drop(paso);
+    }
     fn agente(&self, uuid: &str, orden: &str, segundos: u64) -> Result<Vec<u8>, Error>;
     fn miniatura(&self, uuid: &str, lado: u32) -> Result<Option<Vec<u8>>, Error>;
 }
@@ -190,6 +199,14 @@ impl Aqui for Maquina {
             .maquinas()
             .pantalla(uuid)?
             .ok_or("El escritorio está apagado.")?)
+    }
+    fn entrada(&self, uuid: &str) -> Result<Paso, Error> {
+        let paso = self.0.maquinas().paso(uuid, PUERTO)?;
+        Ok(paso.map_err(|f| f.texto())?)
+    }
+    fn soltar(&self, paso: Paso) {
+        drop(paso);
+        self.0.maquinas().esperar_pasos();
     }
     fn agente(&self, uuid: &str, orden: &str, segundos: u64) -> Result<Vec<u8>, Error> {
         let hasta = Instant::now() + Duration::from_secs(segundos);
@@ -493,8 +510,8 @@ fn estrenar(m: &mut dyn Aqui, mios: &Mios, nuevo: &str) -> Result<(), Error> {
     Ok(mios.apuntar(nuevo)?)
 }
 
-/// Une la pantalla de la máquina con la entrada y la salida: SSH las lleva hasta el principal.
-fn pantalla(fd: OwnedFd) -> Result<(), Error> {
+/// Une la pantalla de la máquina, o una conexión con ella, con la entrada y la salida: SSH las lleva hasta el principal.
+fn unir(fd: OwnedFd) -> Result<(), Error> {
     let mut de = UnixStream::from(fd);
     de.set_nonblocking(false)?;
     let mut a = de.try_clone()?;
@@ -752,7 +769,15 @@ pub(super) fn ejecutar(mut args: Vec<String>) -> Result<(), Error> {
             }
             salida(json!({"ok":true}))
         }
-        ["pantalla", uuid] => pantalla(m.pantalla(uuid)?),
+        ["pantalla", uuid] => unir(m.pantalla(uuid)?),
+        // Solo al SSH que Pupitre pone dentro: el puerto no lo elige quien llama.
+        ["entrada", uuid] => {
+            let paso = m.entrada(uuid)?;
+            let dentro = TcpStream::connect(("127.0.0.1", paso.puerto()))?;
+            let hecho = unir(dentro.into());
+            m.soltar(paso);
+            hecho
+        }
         ["agente", uuid, segundos] => {
             let mut orden = String::new();
             io::stdin()

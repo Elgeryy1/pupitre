@@ -45,12 +45,6 @@ fn compartir(c: &mut Contexto<'_>) -> Result<Cambio, Error> {
         if let Some(fallo) = escritorios::limite_examen(c, id, "ver")? {
             return Ok(fallo);
         }
-        // Dejar de enseñarla se puede siempre.
-        if !puerto.is_null() && nodos::de(c.bd, id)?.is_some() {
-            return Ok(personas::conflicto(
-                "La web de uno de esos escritorios no se puede enseñar a la clase. Quítalo de la selección.",
-            ));
-        }
     }
     for id in &ids {
         c.bd.execute("DELETE FROM web_compartida WHERE escritorio=?", [id])?;

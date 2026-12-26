@@ -9,12 +9,13 @@ use super::{
     motor::{self, Disco, Medida, Motor},
     *,
 };
+use pupitre::tunel::{Paso, Problema};
 use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     io::Read,
-    os::fd::OwnedFd,
+    os::{fd::OwnedFd, unix::net::UnixStream},
     path::PathBuf,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -22,6 +23,7 @@ use std::{
     },
     time::Duration,
 };
+use tokio::net::TcpListener;
 
 pub(in crate::solo) mod enlace;
 mod hilo;
@@ -54,6 +56,9 @@ pub(crate) fn cifra(v: &serde_json::Value) -> i64 {
 }
 const SOLO_PRINCIPAL: &str = "Este escritorio usa algo que solo funciona en el servidor principal (redes de prácticas, UEFI, otro disco, medios o gráfica).";
 pub(super) const AUN_NO: &str = "Esto aún no se puede hacer con un escritorio de otro servidor.";
+/// Lo lee también el alumnado: su nodo tiene un programa sin la orden `entrada`.
+const SIN_CAMINO: &str =
+    "Con este escritorio no se puede entrar así. Ábrelo aquí, en el navegador.";
 /// MiB que un nodo se guarda para él si no se le dice otra cosa.
 const PARA_EL_NODO: i64 = 2048;
 /// Los que tienen que quedar libres de verdad al encender.
@@ -174,6 +179,39 @@ impl Red {
             Ok(e) => e.tubo(&["pantalla", uuid]).map(Ok),
             Err(m) => Ok(Err(m)),
         })
+    }
+    /// Por qué no se puede entrar ahora por SSH en un escritorio. Nada: se puede, o es del principal.
+    pub(super) fn sin_entrada(&self, uuid: &str) -> Option<&'static str> {
+        let d = self.dentro();
+        let v = d.vistas.get(d.de.get(uuid)?);
+        match v.filter(|v| v.conectado && v.enlace.is_some()) {
+            None => Some(SIN_CONEXION),
+            Some(v) => (!v.puede.contains("entrada")).then_some(SIN_CAMINO),
+        }
+    }
+    /// Un puerto de 127.0.0.1 del principal que lleva, por el enlace de su nodo, al SSH de un escritorio de otro servidor.
+    /// Admite una sola conexión. Al soltarlo deja de esperarla; la que ya haya entrado sigue.
+    pub(super) async fn paso(&self, uuid: &str) -> Result<Paso, Problema> {
+        if let Some(por) = self.sin_entrada(uuid) {
+            return Err(Problema(por, 409));
+        }
+        let mal = |_| Problema("El escritorio no contesta. Espera un momento.", 504);
+        let enlace = self.enlace(uuid).and_then(Result::ok);
+        let enlace = enlace.ok_or(Problema(SIN_CONEXION, 409))?;
+        let oyente = TcpListener::bind(("127.0.0.1", 0)).await.map_err(mal)?;
+        let puerto = oyente.local_addr().map_err(mal)?.port();
+        let tubo = UnixStream::from(enlace.tubo(&["entrada", uuid]).map_err(mal)?);
+        tubo.set_nonblocking(true).map_err(mal)?;
+        let mut alli = tokio::net::UnixStream::from_std(tubo).map_err(mal)?;
+        let (soltar, soltado) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let entra = tokio::select! { x = oyente.accept() => x, _ = soltado => return };
+            if let Ok((mut aqui, _)) = entra {
+                drop(oyente);
+                let _ = tokio::io::copy_bidirectional(&mut aqui, &mut alli).await;
+            }
+        });
+        Ok(Paso::nuevo(puerto, move || drop(soltar)))
     }
     pub(super) fn agente(&self, uuid: &str) -> Option<invitado::Res<Box<dyn invitado::Canal>>> {
         Some(match self.enlace(uuid)? {
@@ -552,7 +590,7 @@ fn vale_en_nodo(camino: &[&str]) -> bool {
         ),
         ["discos", _] | ["discos", _, "puntos", ..] | ["discos", _, "automaticos"] => true,
         ["discos" | "windows" | "hora-punta", ..] => false,
-        ["entradas", _, "web" | "rdp"] | ["visores", _, "programa" | "rdp" | "enlace"] => false,
+        ["entradas", _, "rdp"] | ["visores", _, "programa" | "rdp" | "enlace"] => false,
         _ => true,
     }
 }

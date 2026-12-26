@@ -11,7 +11,7 @@ use std::{
     os::fd::OwnedFd,
     sync::{Mutex, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use virt::sys;
 use xmltree::Element;
@@ -188,6 +188,13 @@ impl Maquinas {
             }
         }
         Ok(Err(Falta::Aparato))
+    }
+    /// Para quien va a salir en cuanto los suelte, como la orden de un nodo.
+    pub fn esperar_pasos(&self) {
+        let fin = Instant::now() + Duration::from_secs(5);
+        while !cerrar(&self.pasos.dentro).vivos.is_empty() && Instant::now() < fin {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
     /// Quien lo suelta no espera. Si no se puede quitar, lo hará el repaso.
     fn quitar_paso(&self, clave: (String, u16)) {

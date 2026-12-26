@@ -264,8 +264,25 @@ impl Aqui for Prueba {
     fn pantalla(&self, uuid: &str) -> Result<OwnedFd, Error> {
         Ok(UnixStream::connect(self.carpeta.join("pantallas").join(uuid))?.into())
     }
+    fn entrada(&self, uuid: &str) -> Result<Paso, Error> {
+        if !self.vivos()?.contains(uuid) {
+            return Err("El escritorio está apagado.".into());
+        }
+        // Como en `solo/puente.rs`: `pasos/<uuid>` dice qué puerto de aquí hace de cada uno de la máquina.
+        let pasos = self.json(&format!("pasos/{uuid}"));
+        let puerto = pasos[PUERTO.to_string()].as_u64();
+        let puerto = puerto.and_then(|p| u16::try_from(p).ok());
+        Ok(Paso::nuevo(puerto.ok_or("No se puede entrar.")?, || ()))
+    }
     fn agente(&self, uuid: &str, orden: &str, _segundos: u64) -> Result<Vec<u8>, Error> {
         fs::write(self.carpeta.join(format!("agente-{uuid}")), orden)?;
+        // `agentes/<uuid>`, si está, es un agente de mentira que contesta de verdad.
+        if let Ok(mut s) = UnixStream::connect(self.carpeta.join("agentes").join(uuid)) {
+            writeln!(s, "{orden}")?;
+            let mut r = String::new();
+            io::BufRead::read_line(&mut io::BufReader::new(s), &mut r)?;
+            return Ok(r.into_bytes());
+        }
         Ok(br#"{"return":{}}"#.to_vec())
     }
     fn miniatura(&self, uuid: &str, _lado: u32) -> Result<Option<Vec<u8>>, Error> {

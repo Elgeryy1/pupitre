@@ -19,6 +19,7 @@ import time
 import aiohttp
 import asyncssh
 from copias_solo import BIEN, Lado, dentro, disco
+from entradas_base import Maquinas
 from solo_base import portales, rust
 from vdi import copias
 
@@ -37,51 +38,104 @@ def preparar(a):
     COMPA.update(id=i, sesion=a.abrir_sesion(i))
 
 
-async def entradas(p, i, principal):
-    """Por SSH y por la web no se llega a otro servidor: no se ofrece, y se niega antes de tocar el escritorio."""
-    NO = "Con este escritorio no se puede entrar así. Ábrelo aquí, en el navegador."
+async def entradas(p, i, nodo, raiz):
+    """SSH y web de un escritorio de otro servidor, por el enlace de su nodo y nunca por el principal."""
+    SIN_CAMINO = "Con este escritorio no se puede entrar así. Ábrelo aquí, en el navegador."
+    CAIDO = "El servidor de este escritorio no contesta. Sigue como estaba."
     p.sesiones["compa"] = COMPA["sesion"]
     alumno = p.sql("SELECT id FROM personas WHERE usuario='alumno'")[0][0]
+    antes = p.sql("SELECT dueno FROM escritorios WHERE id=?", i)[0][0]
+    p.sql("UPDATE escritorios SET dueno=? WHERE id=?", alumno, i)
+    uuid = p.fila(i)["uuid"]
     llave = asyncssh.generate_private_key("ssh-ed25519")
-    await p("POST", "claves-ssh", {"clave": llave.export_public_key().decode(), "nombre": "mía"}, estado=201)
+    await p("POST", "claves-ssh", {"clave": llave.export_public_key().decode(), "nombre": "mía"}, rol="alumno", estado=201)
     quien = [{"con": "persona", "valor": str(x)} for x in (alumno, COMPA["id"])]
     await p("POST", "ajustes/entradas", {"ssh": True, "web": True, "quien": {"ssh": quien, "web": quien}}, estado=200)
 
-    _, ficha = await p("GET", f"entradas/{i}", estado=200)
-    assert "ssh" not in ficha and ficha["web"] is False, ficha
-    assert "ssh" in (await p("GET", f"entradas/{principal}", estado=200))[1]
-    async with asyncssh.connect("127.0.0.1", int(os.environ["VDI_PUERTO_SSH"]), username=i, client_keys=[llave],
-                                known_hosts=None, config=None, agent_path=None) as ssh:
-        r = await asyncio.wait_for(ssh.run("eco hola"), 30)
-        assert r.exit_status == 1 and r.stderr.strip() == "Pupitre: " + NO, (r.exit_status, r.stderr)
-        try:
-            await ssh.open_connection("localhost", 80)
-            raise AssertionError("el túnel se ha abierto")
-        except asyncssh.ChannelOpenError as e:
-            assert e.reason == NO, e.reason
-    assert not p.sql("SELECT 1 FROM registro WHERE que LIKE 'Entra por SSH%'")
-    _, r = await p("GET", f"entradas/{i}/puertos", estado=409)
-    assert r["error"] == NO, r
+    def ssh():
+        return asyncssh.connect("127.0.0.1", int(os.environ["VDI_PUERTO_SSH"]), username=i, client_keys=[llave],
+                                known_hosts=None, config=None, agent_path=None)
 
-    _, todo = await p("GET", "estado", estado=200)
-    abre = {x["id"]: x.get("abre", {}) for x in todo["escritorios"]}
-    assert not {"ssh", "web"} & abre[i].keys(), abre[i]
+    async def rechazo(por):
+        async with ssh() as s:
+            r = await asyncio.wait_for(s.run("eco hola"), 30)
+            assert r.exit_status == 1 and r.stderr.strip() == "Pupitre: " + por, (r.exit_status, r.stderr)
+        for ruta, cuerpo in ((f"entradas/{i}/web", {"puerto": 8000}), (f"entradas/{i}/puertos", None)):
+            _, r = await p("POST" if cuerpo else "GET", ruta, cuerpo, rol="alumno", estado=409)
+            assert r["error"] == por, (ruta, r)
 
-    _, l = await p("GET", "entradas/clase?tipo=grupo&valor=A", estado=200)
-    assert l["escritorios"] == [], l
-    p.sql("UPDATE escritorios SET dueno=? WHERE id=?", alumno, i)
-    _, l = await p("GET", "entradas/clase?tipo=grupo&valor=A", estado=200)
-    fila = next(x for x in l["escritorios"] if x["id"] == i)
-    assert fila["ssh"] is None and fila["limitado"] is True, fila
-    c, r = await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": 8000})
-    assert c == 409 and not p.sql("SELECT 1 FROM web_compartida"), (c, r)
-    # Una que ya estuviera puesta: ni se lista ni se abre, y se puede quitar.
-    p.sql("INSERT INTO web_compartida(escritorio,puerto,quien,cuando) VALUES(?,8000,1,0)", i)
-    assert (await p("GET", "entradas/companeros", rol="compa", estado=200))[1] == []
-    _, r = await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=409)
-    assert r["error"] == NO, r
-    await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": None}, estado=200)
-    p.sql("UPDATE escritorios SET dueno=(SELECT id FROM personas WHERE usuario='admin') WHERE id=?", i)
+    # La máquina de mentira vive en el nodo. En el principal, un cebo con el mismo uuid: nada debe llegarle.
+    (raiz / "maquina").mkdir()
+    m, cebo = Maquinas(raiz / "maquina"), []
+    await m.abrir()
+    for c in (p.datos, nodo.c):
+        (c / "agentes").mkdir()
+        (c / "pasos").mkdir()
+
+    async def trampa(_, e):
+        cebo.append(1)
+        e.close()
+
+    async def agente(l, e):
+        await m.hablar(uuid, l, e)
+
+    falso = await asyncio.start_server(trampa, "127.0.0.1", 0)
+    (p.datos / "pasos" / uuid).write_text(json.dumps({"10022": falso.sockets[0].getsockname()[1]}))
+    (nodo.c / "pasos" / uuid).write_text(json.dumps({"10022": m.ssh}))
+    servidores = [falso, await asyncio.start_unix_server(trampa, p.datos / "agentes" / uuid),
+                  await asyncio.start_unix_server(agente, nodo.c / "agentes" / uuid)]
+    try:
+        _, ficha = await p("GET", f"entradas/{i}", rol="alumno", estado=200)
+        assert "ssh" in ficha and ficha["web"] is True, ficha
+        _, r = await p("GET", f"entradas/{i}/puertos", rol="alumno", estado=200)
+        assert "8000" in json.dumps(r), r
+
+        async with ssh() as s:
+            r = await asyncio.wait_for(s.run("eco hola", encoding=None), 60)
+            assert (r.exit_status, r.stdout) == (0, b"hola\xff\0\n"), r
+
+        _, r = await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="alumno", estado=200)
+        async with p.cliente.get(r["url"], allow_redirects=False) as x:
+            assert x.status == 200, (x.status, await x.text())
+            galletas = "; ".join(f"{n}={v.value}" for n, v in x.cookies.items())
+        async with p.cliente.get(r["url"].split("/.pupitre")[0] + "/estilo.css", headers={"Cookie": galletas}) as x:
+            assert x.status == 200 and x.content_type == "text/css", (x.status, await x.text())
+        assert nodo.ordenes("entrada") == [f"entrada {uuid}"], nodo.ordenes("entrada")
+
+        # Quien no es su dueño no entra ni ve la web; el escritorio remoto sigue sin poderse.
+        await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=404)
+        await p("GET", f"entradas/{i}/puertos", rol="compa", estado=404)
+        c, r = await p("POST", f"entradas/{i}/rdp", {}, rol="alumno")
+        assert c == 409 and "otro servidor" in r["error"], (c, r)
+        # La web enseñada a la clase también va por su nodo.
+        await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": 8000}, estado=200)
+        await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=200)
+        await p("POST", "entradas/compartir", {"escritorios": [i], "puerto": None}, estado=200)
+        await p("POST", f"entradas/{i}/web", {"puerto": 8000}, rol="compa", estado=404)
+
+        # Con un programa anterior en el nodo se niega antes de tocar el escritorio.
+        nodo.poner("viejo")
+
+        async def negado(por):
+            c, r = await p("GET", f"entradas/{i}/puertos", rol="alumno")
+            return c == 409 and r["error"] == por
+
+        await hasta(lambda: negado(SIN_CAMINO), "se nota que el nodo es antiguo")
+        llaves = len(m.claves)
+        await rechazo(SIN_CAMINO)
+        nodo.quitar("viejo")
+
+        nodo.poner("caido")
+        await estado_de(p, nodo.nombre, "sin-conexion")
+        await rechazo(CAIDO)
+        nodo.quitar("caido")
+        await estado_de(p, nodo.nombre, "conectado")
+        assert len(m.claves) == llaves and not cebo, (llaves, len(m.claves), cebo)
+    finally:
+        for s in servidores:
+            s.close()
+        await m.cerrar()
+        p.sql("UPDATE escritorios SET dueno=? WHERE id=?", antes, i)
 
 
 class Nodo:
@@ -263,7 +317,7 @@ async def probar():
                 assert "programa" in formas[solo], formas[solo]
                 assert formas[en1[0]] == ["navegador"] and formas[en2[0]] == ["navegador"], (formas[en1[0]], formas[en2[0]])
 
-                await entradas(p, en1[5], solo)
+                await entradas(p, en1[5], uno, raiz)
 
                 # Miniatura y consola llegan al escritorio de un nodo como a uno del principal.
                 m1 = en1[3]
@@ -304,7 +358,7 @@ async def probar():
                     ("POST", "discos/{}/liberar", {}),
                     ("GET", "windows/{}", None), ("POST", "windows/{}/cd", {}),
                     ("GET", "hora-punta/{}", None), ("POST", "hora-punta/{}/parar", {}),
-                    ("POST", "entradas/{}/web", {"puerto": 80}), ("POST", "entradas/{}/rdp", {}),
+                    ("POST", "entradas/{}/rdp", {}),
                     ("POST", "visores/{}/enlace", {}), ("POST", "visores/{}/programa", {}), ("POST", "visores/{}/rdp", {}),
                 ]
                 marcha = en1[0]

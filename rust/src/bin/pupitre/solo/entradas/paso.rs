@@ -1,7 +1,7 @@
 //! El camino hasta la máquina para las entradas. El destino lo calcula siempre el servidor; por dónde se llega lo sabe [`Puente`].
 use super::*;
 use puente::Puente;
-use pupitre::tunel::{Escritorio, Motor, Paso, Problema};
+use pupitre::tunel::{Escritorio, Motor, PUERTO, Paso, Problema};
 use std::io;
 
 pub(super) struct Camino(pub Puente);
@@ -18,7 +18,7 @@ impl Motor for Camino {
     ) -> io::Result<Option<Vec<u8>>> {
         use base64ct::{Base64, Encoding};
         let espera = Duration::from_secs(espera);
-        if let Some(m) = self.0.real() {
+        if let Some(m) = self.0.real().filter(|_| !self.0.de_fuera(uuid)) {
             let args: Vec<_> = args.iter().map(String::as_str).collect();
             let r = m.orden_con_entrada(uuid, programa, &args, Some(entrada), espera);
             return Ok(r.map_err(io::Error::other)?.map(|(_, sale)| sale));
@@ -54,7 +54,11 @@ impl Motor for Camino {
     }
 
     async fn paso_local(&self, e: &Escritorio, puerto: u16) -> Result<Paso, Problema> {
-        self.0.paso(&e.uuid, puerto).await
+        // A otro servidor solo se llega al SSH, por donde van también las webs.
+        match self.0.red() {
+            Some(red) if puerto == PUERTO && self.0.de_fuera(&e.uuid) => red.paso(&e.uuid).await,
+            _ => self.0.paso(&e.uuid, puerto).await,
+        }
     }
 }
 

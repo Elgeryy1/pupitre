@@ -44,6 +44,10 @@ impl Puente {
             _ => None,
         }
     }
+    /// Si la máquina está en otro servidor: nada suyo se busca en este.
+    pub fn de_fuera(&self, uuid: &str) -> bool {
+        self.red().is_some_and(|r| r.nodo(uuid).is_some())
+    }
     pub fn real(&self) -> Option<&Maquinas> {
         match self {
             Self::Real(m) => Some(m),

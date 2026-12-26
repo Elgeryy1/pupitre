@@ -43,10 +43,10 @@ ganchos.cuenta.push(() => {
 });
 
 // Un escritorio
-ganchos.opciones.push((e) => linux(e) ? [hay("ssh") && !e.limitado && ["Entrar por SSH", () => porSsh(e)], hay("web") && !e.limitado && [e.dueno === yo.id ? "Ver mi web" : "Ver su web", () => porWeb(e)]].filter(Boolean) : []);
+ganchos.opciones.push((e) => linux(e) ? [hay("ssh") && ["Entrar por SSH", () => porSsh(e)], hay("web") && [e.dueno === yo.id ? "Ver mi web" : "Ver su web", () => porWeb(e)]].filter(Boolean) : []);
 ganchos.abrir.push((e) => !e.limitado && (e.visores || []).includes("rdp") ? [["Escritorio remoto, aquí en el navegador", () => { location.href = "/rdp?id=" + encodeURIComponent(e.id); }, "rdp"]] : []);
 // SSH y la web, también entre las formas de abrirlo cuando el portal sabe decir si responden.
-ganchos.abrir.push((e) => [e.abre?.ssh && !e.limitado && ["Entrar por SSH", () => porSsh(e), "ssh"], e.abre?.web && !e.limitado && ["Ver mi web", () => porWeb(e), "web"]].filter(Boolean));
+ganchos.abrir.push((e) => [e.abre?.ssh && ["Entrar por SSH", () => porSsh(e), "ssh"], e.abre?.web && ["Ver mi web", () => porWeb(e), "web"]].filter(Boolean));
 ganchos.chapas.push((e) => e.web_compartida ? [h("span", { class: "chapa con-enlace", title: `Su clase puede ver la web del puerto ${e.web_compartida}`, role: "img", "aria-label": "Web a la vista de su clase" }, icono("red"))] : []);
 
 async function porSsh(e) {
@@ -99,9 +99,9 @@ const PARADO = { listo: "En marcha", apagado: "Parado", arrancando: "Arrancando"
 function bajar() {
   const s = location.hostname;
   descargar("entradas.csv", csv([["persona", "usuario", "grupo", "escritorio", "estado", ...(filas.ssh ? ["orden ssh", "servidor", "puerto", "usuario ssh"] : []), ...(filas.web ? ["web"] : [])],
-    ...filas.escritorios.filter((e) => e.linux).map((e) => [e.persona, e.usuario, e.grupo, e.nombre, PARADO[e.estado] || e.estado, ...(filas.ssh ? e.limitado ? ["", "", "", ""] : [`ssh -p ${filas.ssh} ${e.ssh}@${s}`, s, filas.ssh, e.ssh] : []), ...(filas.web ? [e.limitado ? "" : verUrl(e.id, puerto)] : [])])]));
+    ...filas.escritorios.filter((e) => e.linux).map((e) => [e.persona, e.usuario, e.grupo, e.nombre, PARADO[e.estado] || e.estado, ...(filas.ssh ? [`ssh -p ${filas.ssh} ${e.ssh}@${s}`, s, filas.ssh, e.ssh] : []), ...(filas.web ? [verUrl(e.id, puerto)] : [])])]));
 }
-const permitir = (si) => { const l = filas.escritorios.filter((e) => e.linux && (si ? !e.limitado : e.compartida)).map((e) => e.id);
+const permitir = (si) => { const l = filas.escritorios.filter((e) => e.linux && (si || e.compartida)).map((e) => e.id);
   const hazlo = async () => { await intentar(() => api("entradas/compartir", "POST", { escritorios: l, puerto: si ? puerto : null }), si ? "La clase ya puede ver sus webs." : "La clase ya no ve las webs de los demás."); cargar(); };
   return si ? confirmar("Dejar que se vean las webs", `Cada persona podrá ver la web del puerto ${puerto} de quienes están en su mismo grupo. Solo la web, no el escritorio.`, "Permitir", hazlo) : hazlo(); };
 function verClase() {
@@ -113,12 +113,11 @@ function verClase() {
     filas?.web && h("label", { class: "puerto" }, "Puerto de la web", h("input", { type: "number", min: 1, max: 65535, "data-k": "puerto-web", value: String(puerto), onchange: (ev) => { const n = +ev.target.value; if (n > 0 && n < 65536) { puerto = n; escuchan = null; pintar(true); } } })),
     filas?.web && boton("buscar", "Ver quién la tiene", "suave", comprobar, { disabled: !marcha }), h("span", { class: "hueco" }),
     filas?.web && (es.some((e) => e.compartida) ? boton("oculto", "Dejar de enseñarlas", "suave", () => permitir(false)) : boton("compartir", "Que se vean entre sí", "suave", () => permitir(true), { disabled: !es.length })), boton("descarga", "Descargar CSV", "suave", bajar, { disabled: !es.length }));
-  const no = () => h("span", { class: "tenue" }, "No disponible");
-  const web = (e) => e.limitado ? no() : e.estado !== "listo" ? h("span", { class: "tenue" }, PARADO[e.estado] || "No disponible") : escuchan && escuchan[e.id] === false ? h("span", { class: "tenue" }, "Nada en ese puerto")
+  const web = (e) => e.estado !== "listo" ? h("span", { class: "tenue" }, PARADO[e.estado] || "No disponible") : escuchan && escuchan[e.id] === false ? h("span", { class: "tenue" }, "Nada en ese puerto")
     : h("a", { class: "boton suave", href: verUrl(e.id, puerto), target: "_blank", rel: "noopener", "aria-label": "Ver la web de " + e.persona }, icono("red"), "Ver");
   return [cabeza, barra, !filas ? h("p", { class: "tenue" }, "Cargando…") : !es.length ? vacio("Aquí no hay escritorios", "Este grupo no tiene escritorios con Linux.")
     : cuadro(["Persona", "Escritorio", filas.web && "Web", filas.ssh && "Terminal"].filter(Boolean), es.map((e) => [h("span", {}, e.persona, e.compartida && h("small", { class: "tenue debajo" }, `Su clase ve el puerto ${e.compartida}`)), e.nombre, filas.web && web(e),
-      filas.ssh && (e.limitado ? no() : h("div", { class: "orden-ssh" }, h("code", {}, `ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`), h("button", { class: "suave", "aria-label": "Copiar la orden para entrar en el de " + e.persona, onclick: (ev) => copiar(`ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`, ev.target) }, "Copiar")))].filter((x) => x !== false && x !== 0 && x != null)))];
+      filas.ssh && h("div", { class: "orden-ssh" }, h("code", {}, `ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`), h("button", { class: "suave", "aria-label": "Copiar la orden para entrar en el de " + e.persona, onclick: (ev) => copiar(`ssh -p ${filas.ssh} ${e.ssh}@${location.hostname}`, ev.target) }, "Copiar"))].filter((x) => x !== false && x !== 0 && x != null)))];
 }
 ganchos.vistas.push({ id: "entradas-clase", titulo: "Entrar en la clase", icono: "red", rol: "docente", seccion: "Docencia", orden: 25, si: () => hay("web") || hay("ssh"), al_entrar: () => { escuchan = null; cargar(); }, ver: verClase });
 

@@ -151,8 +151,7 @@ fn formas(e: &Value, propio: bool, entradas: &Value) -> Vec<&'static str> {
             .as_array()
             .is_some_and(|l| l.iter().any(|x| x == v))
     };
-    // En otro servidor no hay camino para SSH ni para la web: ni se preguntan.
-    let linux = !e["so"].as_str().unwrap_or_default().starts_with("win") && e["limitado"] != true;
+    let linux = !e["so"].as_str().unwrap_or_default().starts_with("win");
     [
         ("navegador", !propio || tiene("navegador")),
         ("programa", tiene("programa")),
